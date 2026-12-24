@@ -1,0 +1,7 @@
+# Python packages for the NON-Blender scripts (film*.py, post.py, audio.py, qc.py, tools\check_invisible.py).
+# Blender brings its own Python and NumPy; nothing here is installed into Blender.
+# Tested with: numpy 2.5.5, scipy 1.18.1, opencv-python 5.1.0.95, pillow 13.0.0 (Python 3.12/3.13 on Windows 11).
+numpy
+scipy
+opencv-python
+pillow

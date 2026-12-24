@@ -1,0 +1,13 @@
+# everything the pipeline generates
+build/
+*.mp4
+*.wav
+*.png
+*.exr
+*.part
+*.part.npz
+__pycache__/
+*.pyc
+.venv/
+# keep the frozen input tracks
+!tracks/*.npz
