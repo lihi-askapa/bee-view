@@ -24,7 +24,7 @@ tp = os.environ.get('BEE_TRACK') or os.path.join(HERE, '..', 'build', 'track.npz
 if not os.path.exists(tp): print('track.npz missing: using stand-in track')
 NF = len(TR['eye']); DUR = NF / 30.; N = int(SR * DUR); t = np.arange(N) / SR; FR = np.arange(NF) / 30.   # everything below follows the track's length
 LONG = NF > OLD_NF                                                # the long film: new sounds (hive, entrance bees, more wind up high) only then
-HIVE = NF >= 750                                                  # part 3, "Into the hive" (build/track_hive.npz, 750 rows = 25 s): braking, landing, footsteps, the guard, the dark and the hum inside
+HIVE = NF >= 750                                                  # part 3, "Into the hive" (build/track_hive.npz, 750 rows = 25 s): braking, landing, footsteps, the guard, the slot, the dark and the hum inside
 if LONG:
     import world_long as WLG
     print('long track %s: %d frames, %.3f s' % (os.path.basename(tp), NF, DUR))
@@ -63,7 +63,7 @@ SPD = tk(TR['speed'], 2.); SN = SPD / max(1.5, TR['speed'][:OLD_NF].max())      
 turn = np.r_[0, np.arccos(np.clip((TR['fwd'][1:] * TR['fwd'][:-1]).sum(1), -1, 1)) * 30]; TURN = np.clip(tk(turn, 2.5) / 2.5, 0, 1.5)   # rad/s
 WING = tk(TR['wing'], 3.); LAND = TR['land'] > .5; WL = np.clip(tk(TR['wing'], 2.), 0, 1)
 if HIVE:                                                          # part 3: the wings stop for good at touchdown (whatever the track's 'wing' says afterwards); the first landing flag below is still the flower's
-    _stop = 1 - ss(WH.F_TOUCH / 30. - .05, WH.F_TOUCH / 30. + .30, t); WING = WING * _stop; WL = WL * _stop
+    _stop = 1 - ss(WH.F_TOUCH / 30., WH.F_TOUCH / 30. + .08, t); WING = WING * _stop; WL = WL * _stop
 if HIVE: LAND = LAND & (np.arange(NF) < 480)                      # part 3: the landing on the hive board is not the flower landing (its own sounds are made below)
 t_land = FR[np.argmax(LAND)] if LAND.any() else None; t_off = FR[len(LAND) - 1 - np.argmax(LAND[::-1])] + 1 / 30. if LAND.any() else None
 FADE = np.interp(t, FR, TR['fade']) if LONG else ss(0, .4, t) * (1 - ss(5.6, 6.0, t))        # long film: the track's own fade; the 6 s film keeps its closed formula (same numbers, bit-identical sound)
@@ -78,8 +78,11 @@ def buzz(f, amp, nh=30, seed=0, detune=1., wob=.012):
         kf = k * f; a = k ** -.85 * (1 + 1.6 * G(kf, 650, .5) + 1.1 * G(kf, 1650, .45) + .5 * G(kf, 3100, .4)) * (kf < 8500); o += a * np.sin(k * ph + g.uniform(0, 6.28))
     return o * amp * (1 + .10 * drift(seed + 3, 5.))                                       # amplitude shimmer
 def own():
-    fF = 230 * (1 + .07 * SN + .05 * np.minimum(TURN, 1.2)); f = 120 + (fF - 120) * ss(0, 1, WING) ** .8                 # spin-up from 120 Hz, falls on landing
+    fF = 230 * (1 + .07 * SN + .05 * np.minimum(TURN, 1.2))
+    if HIVE: br = brake(); fF = fF * (1 + .09 * br[0])                                                  # part 3: braking bends this one wingbeat (no second voice)
+    f = 120 + (fF - 120) * ss(0, 1, WING) ** .8                                                        # spin-up from 120 Hz, falls on landing
     amp = ss(0, 1, WING) ** 1.2; o = new()
+    if HIVE: amp = amp * (1 + (10 ** (2. / 20) - 1) * br[1])
     for k, (dt, sd) in enumerate(((.996, 10), (1.004, 20))): o[:, k] = buzz(f, amp, seed=sd, detune=dt)
     o = np.stack([filt(o[:, k], lambda q: lp(2600, 2)(q) * band(70, 1e5, 2)(q)) for k in range(2)], 1)
     air = noise(N, 5, band(250, 3000, 1)) * amp * .05; o += st(air * (1 + .5 * ss(0, 1, WING)))
@@ -134,7 +137,10 @@ def meadow():
     for k, (pos, sd, kw, L) in enumerate((((-1.6, 3.4, .08), 1, dict(f=4550, per=.24), .16), ((-3.4, -2.8, .1), 2, dict(f=4900, per=.21, npulse=3, ofs=.05), .15), ((1.8, -3.2, .06), 3, dict(f=4300, per=.28, npulse=5, ofs=.11), .17),
                                          ((3.0, 2.4, .08), 4, dict(f=5100, per=.19, npulse=3, ofs=.17), .13), ((-6.0, 1.0, .08), 5, dict(f=4650, per=.26, ofs=.02), .17))): o += place(cricket(40 + sd, **kw), pos, L)
     o += place(hopper(9, .6), (-.8, -2.0, .1), .09) + place(hopper(10, 1.7), (2.2, 1.3, .12), .08)
-    for fn, first, gap, pos, L, sd in ((robin, .25, 2.1, (9, 13, 4.5), .85, 1), (tit, 1.5, 2.2, (-12, -9, 6.), .75, 2), (finch, 2.7, 3.2, (14, -7, 3.5), .8, 3), (robin, 3.9, 2.6, (-8, 12, 5), .7, 4)): o += place(sung(fn, first, gap, sd), pos, L)
+    for fn, first, gap, pos, L, sd in ((robin, .25, 2.1, (9, 13, 4.5), .85, 1), (tit, 1.5, 2.2, (-12, -9, 6.), .75, 2), (finch, 2.7, 3.2, (14, -7, 3.5), .8, 3), (robin, 3.9, 2.6, (-8, 12, 5), .7, 4)):
+        s = sung(fn, first, gap, sd)
+        if HIVE and fn is tit: s = s * (1 - (1 - 10 ** (-10. / 20)) * ss(17.9, 18.5, t))                     # it sits almost above the hive: 10 dB softer once she is on the board (between two calls), or it covers the antennae
+        o += place(s, pos, L)
     # another honeybee passing: same world-time signal, moving source, Doppler from the changing distance
     i = int(1.2 * 30); v1 = (TR['eye'][min(i + 1, NF - 1)] - TR['eye'][i - 1]) * 15; r1 = W.unit(np.cross(TR['fwd'][i], TR['up'][i])); c0 = TR['eye'][i] + TR['fwd'][i] * .30 + TR['up'][i] * .08
     pb = c0 + (v1 - r1 * 2.2) * (t - 1.2)[:, None]; fb = 205 * (1 + .015 * drift(70, .8)); sb = filt(buzz(fb, 1., 26, 71), lp(3200, 2)) * ss(0, .3, t) * (1 - ss(2.3, 2.6, t)); o += place(sb, pb, .020)
@@ -148,7 +154,8 @@ def wind():
 # ---------------------------------------------------------------- long film only: the hive and its guard bees
 LATE_AIR_DB, LATE_REST_DB = 6., 1.                                                                  # long film: late-film trim of the air rush / of everything else (see main)
 HOP_G = .5
-BRAKE_G, BOARD_G, GUARD_G, INSIDE_G, CRACKLE_G = 1., 3., .17, .05, .8                              # part 3 stem levels (tuned by ear / rms printout; HIVE only)
+BOARD_G, GUARD_G, INSIDE_G, CRACKLE_G, ROOM_G = 3., 3., .05, .8, .30                               # part 3 stem levels (set against the rms printout; HIVE only)
+HIVE_DB = -0.5                                                                                 # part 3: fixed final gain (dB) = what normalise() gave the 25 s film when its first 16 s were approved, so later changes in part 3 cannot move their level
 HIVE_G = .07                                                                                    # stem level of the hum (set against the other stems, see the rms printout)
 def hive():
     """Hum of a colony: ~30 detuned wingbeat voices at 180-260 Hz (each with its own slow wobble) over a 100-120 Hz rumble, at the hive centre (world_long.HIVE_C, box height)."""
@@ -179,44 +186,61 @@ def door():
 def muffled(x):
     m, gn = door(); return (x * (1 - m)[:, None] + lpf2(x, 380) * (.6 * m)[:, None]) * gn[:, None]
 def brake():
-    """Braking before the landing: the wingbeat speeds up and swells (bigger, faster strokes), then the wings stop (spin-down is own(), via WING)."""
-    a, b = WH.F_APPROACH[0] / 30., T_TOUCH; q = np.clip((t - a) / (b - a), 0, 1); f = 225 * (1 + .30 * ss(.25, .8, q) * (1 - .55 * ss(.88, 1.0, q))) + 0 * t
-    env = ss(a - .1, a + .5, t) * (1 - ss(T_TOUCH - .02, T_TOUCH + .30, t)) * (.35 + .65 * ss(.2, .85, q)); o = new()
-    for k, (dt, sd) in enumerate(((.996, 810), (1.004, 820))): o[:, k] = buzz(f, 1., 26, sd, detune=dt) * env
-    return lpf2(o, 3000) * .5
+    """Braking before the landing: how far the wingbeat rises (0..1; +9 % at most) and how far it swells (0..1; +2 dB: bigger strokes). own() applies both; the wings then stop at touchdown (WING)."""
+    q = np.clip((t - WH.F_APPROACH[0] / 30.) / (T_TOUCH - WH.F_APPROACH[0] / 30.), 0, 1); return ss(.25, .8, q) * (1 - .55 * ss(.88, 1.0, q)), ss(.2, .85, q)
 def claw(g, lo, hi, a=.0004, d=.0022): return burst(.014, lo, hi, g, a, d) + ring([g.uniform(900, 1500)], [.004], [.35], .014, g)
 HOP0 = 690 / 30.                                                    # part 3 ending (track v2): a short hop inside the hive, rows ~692..717 ('wing' = 1), then she walks on a comb face
 if HIVE:
     HOPENV = np.clip(tk(TR['wing'], 1.), 0, 1) * (t >= HOP0); _h = np.where(HOPENV > .5)[0]; COMB = ss(0, .25, t - (_h[-1] / SR if len(_h) else 1e9))
 def hop():
-    """The hop inside the hive: a short, soft, close wing buzz (muffled and warm, well under the hive hum and the guard), driven by the track's 'wing' key from row 690 on."""
+    """The hop inside the hive: a short, soft, close wing buzz (warm, a few dB under the hive hum), driven by the track's 'wing' key from row 690 on."""
     f = 215 * (1 + .06 * ss(0, 1, HOPENV)) + 0 * t; o = new()
     for k, (dt, sd) in enumerate(((.997, 830), (1.003, 840))): o[:, k] = buzz(f, 1., 20, sd, detune=dt) * ss(.05, .6, HOPENV) ** 1.2
-    return lpf2(o, 1100) * .035
+    return lpf2(o, 1500) * .050
+def footfalls():
+    """Her front feet coming down after the landing (each stands for its tripod), from the track's fcL / fcR: [(time, side)], and the row where both come down at once after the hop.
+    The rows are whole frames; the times are eased toward an even rhythm by at most half a frame."""
+    dn = {k: [i for i in range(WH.F_TOUCH + 1, NF) if TR[k][i] > .5 >= TR[k][i - 1]] for k in ('fcL', 'fcR')}; both = [i for i in dn['fcL'] if i in dn['fcR'] and i / 30. > HOP0]
+    ev = sorted((i / 30., sd) for k, sd in (('fcL', -1.), ('fcR', 1.)) for i in dn[k] if i not in both); q0 = np.array([a for a, _ in ev]); q = q0.copy()
+    for _ in range(40): q[1:-1] = np.where(q0[2:] - q0[:-2] < .3, np.clip(.5 * q[1:-1] + .25 * (q[:-2] + q[2:]), q0[1:-1] - 1 / 60., q0[1:-1] + 1 / 60.), q[1:-1])
+    return [(a, sd) for a, (_, sd) in zip(q, ev)], (both[0] / 30. if both else None)
 def board():
-    """Landing tick (feet on the board), the walk (tripod gait: claws on wood, then duller on the wax inside) and the guard's antenna taps. Uses TR['contact'] (foot-down events per row) if the track has it, else a cadence from the walking speed."""
-    o = new(); g = rng(900); inn = ss(T_SLOT[0], T_SLOT[1] + .3, t)
-    add(o, T_TOUCH - .004, ring([2100, 3600, 5200], [.0016, .0010, .0006], [1, .6, .35], .03, g) + burst(.03, 2000, 8000, g, .0004, .002) * .5, .05, -.1); add(o, T_TOUCH, ring([140], [.012], [1.], .06, g), .05, 0.)
-    if 'contact' in TR:
-        c = np.asarray(TR['contact'], float).reshape(len(TR['contact']), -1).max(1) > .5; ev = [FR[i] for i in range(1, NF) if c[i] and not c[i - 1] and FR[i] > T_TOUCH]
-    else:
-        ev = []; w = ss(.004, .012, SPD) * (t > T_TOUCH + .08) * (1 - ss(.1, .6, HOPENV)); ph = np.cumsum(2 * SPD / (.003 + .085 * SPD) * w) / SR           # two tripod footfalls per stride; stride frequency as walk.py's stride_freq (v / (3 mm + 0.085 s * v))
-        for k in range(1, int(ph[-1]) + 1):
-            i = int(np.searchsorted(ph, k))
-            if i < N: ev.append(t[i])
-    for n, tt in enumerate(ev):
-        m = float(np.interp(tt, t, inn)); cb = float(np.interp(tt, t, COMB)); lv = g.uniform(.5, 1.) * (1 - .35 * m) * (1 - .4 * cb); side = (-1) ** n * .25          # on the comb (after the hop): wax, duller and softer than wood
-        add(o, tt, claw(g, 2400 - 1300 * m - 500 * cb, (7500 - 4200 * m) * (1 - .3 * cb)) * lv, .045, side)
-    for tt in (T_G[0] + .12, T_G[0] + .27, T_G[0] + .52, T_G[1] - .35):                                       # antennae touching: tiny, dry ticks
-        add(o, tt, ring([g.uniform(3800, 5200), 7000], [.0007, .0004], [1, .4], .01, g) + burst(.01, 3000, 9000, g, .0003, .0012) * .3, .09, g.uniform(-.3, .3))
+    """Landing (feet on the board), the walk (tripod gait: claws on wood, then duller on the wax inside) on the feet's own landings, and her antennae: against the guard's and on the floor (track keys touch_hive, touch_hive_what)."""
+    o = new(); g = rng(900); inn = ss(T_SLOT[0], T_SLOT[1] + .3, t); ev, t_hop = footfalls()
+    add(o, T_TOUCH - .004, ring([2100, 3600, 5200], [.0016, .0010, .0006], [1, .6, .35], .03, g) + burst(.03, 2000, 8000, g, .0004, .002) * .5, .085, -.1); add(o, T_TOUCH, ring([140], [.012], [1.], .06, g), .085, 0.)
+    for tt, side in ev:
+        m = float(np.interp(tt, t, inn)); cb = float(np.interp(tt, t, COMB)); lv = g.uniform(.5, 1.) * (.78 - .13 * m) * (1 - .4 * cb)          # on the comb (after the hop): wax, duller and softer than wood
+        add(o, tt, claw(g, 2400 - 1300 * m - 500 * cb, (7500 - 4200 * m) * (1 - .3 * cb)) * lv, .045, side * .25)
+    g = rng(905)
+    if t_hop: add(o, t_hop, ring([120, 215], [.013, .008], [1., .4], .08, g) + burst(.08, 250, 1400, g, .0012, .006) * .30, .040, 0.)          # down on the comb after the hop: a soft wax thump
+    g = rng(906); tch, what = np.asarray(TR['touch_hive'], float), np.asarray(TR['touch_hive_what'], float)
+    for n, tt in enumerate(tch[what == 1]):                                                                                               # her antennae against the guard's (right and left in turn): tiny, dry ticks
+        add(o, tt, ring([g.uniform(3800, 5200), 7000], [.0007, .0004], [1, .4], .01, g) + burst(.01, 3000, 9000, g, .0003, .0012) * .3, .058 * g.uniform(.6, 1.1), (.25, -.25)[n % 2])
+    for tt in tch[what == 0]:                                                                                                             # an antenna tip on the floor: barely there
+        m = float(np.interp(tt, t, inn)); add(o, tt, ring([g.uniform(2400, 3400) * (1 - .4 * m)], [.0007], [1.], .01, g) + burst(.01, 1800 - 700 * m, 6000 - 2800 * m, g, .0004, .0012) * .3, .013 * g.uniform(.6, 1.1), g.uniform(-.3, .3))
     return o
+GSTEP = ((0, 34, 35, 36, 37, 38, 39, 57, 122), (521.2, 568.4, 570.5, 574.5, 580.5, 587.4, 591.0, 613.4, 703.6))   # the guard's tripod landings as animated (hive_guard._hg_gait): landing number -> row, linear between
+GDIST = ((521, 534, 544, 554, 564, 574, 594, 604, 614, 634, 664, 694), (190, 98, 70, 44, 19, 11, 11, 19, 29, 41, 57, 78))   # mm from her eye to the guard, by row
 def guard():
-    """The guard bee at the slot: a close buzz (its own wingbeat, a little higher than hers), a wing flick as it recognises her, another as she passes."""
-    g = rng(920); a, b = T_G; o = new(); fb = 212 * (1 + .02 * drift(921, 1.)); sb = filt(buzz(fb, 1., 22, 922), lp(3400, 2)) * ss(a - .25, a + .1, t) * (1 - ss(b - .1, b + .35, t))
-    o += place(sb, WH.to_world(WH.GUARD_AT) + np.array([0, 0, .004]), .045)
-    for at, lv in ((a + .30, 1.), (b - .18, .6)):
-        n = int(.11 * SR); q = np.linspace(0, 1, n); fl = tone(190 + 330 * q ** 1.5, hump(n, .3, .5) * .9) + burst(.11, 700, 4500, g, .006, .03) * .35
-        add(o, at, fl, .05 * lv, .15 * lv)
+    """The guard bee on foot, wings folded: no wingbeat, only her body. A faint patter of claws as she comes out to meet her, steps, spins round and hurries back in ahead (level by distance), and a soft brush of hair and folded wings as she steps up and as she spins."""
+    o = new(); g = rng(920); inn = ss(T_SLOT[0], T_SLOT[1] + .3, t)
+    for n, row in enumerate(np.interp(np.arange(GSTEP[0][-1] + 1), *GSTEP)):
+        near = 11. / np.interp(row, *GDIST); tt = row / 30. + g.uniform(-.004, .004); m = float(np.interp(tt, t, inn)); x = claw(g, 2000 - 1000 * m, (5600 - 2800 * m) * (.6 + .4 * near)) * g.uniform(.4, 1.)
+        add(o, tt, x, .014 * near, (-1) ** n * .12)
+    for a, b, lv, sd in ((557., 571., .0030, 921), (591.5, 603.5, .0060, 923)):                                                          # stepping up to her; the spin
+        n = int((b - a) / 30. * SR); x = noise(n, sd, band(500, 2600, 1)) * flut(n, sd + 1, 8, 60, .7); add(o, a / 30., x * hump(n, .3, .5), lv, 0.)
+    return o
+def only_rises(h, a, b):
+    """Gain (N,) for the hum h, 1 outside a..b: between the landing and deep inside its loudness (0.12 s average) may swell but not sink back, and gains at least 1.5 dB on the walk to the slot. The colony's own slow swell would otherwise dip just as she goes in."""
+    m = 480; e = (h[:N // m * m] ** 2).mean(1).reshape(-1, m).mean(1); tb = (np.arange(len(e)) + .5) * m / SR; L = 10 * np.log10(gaussian_filter1d(e, 12) + 1e-12); r = 1.5 * ss(a, T_SLOT[0] + .5, tb); k = (tb >= a) & (tb <= b)
+    up = np.zeros(len(L)); up[k] = np.maximum.accumulate((L - r)[k]) + r[k] - L[k]; return 10 ** (np.interp(t, tb, up * (1 - ss(b - .3, b, tb))) / 20)
+def room(dry):
+    """The box round her once she is in the slot: a short, dull, wooden reverberation (first reflections 1-3 ms, about 0.12 s) of the close sounds; the send opens while her eye passes the slot (rows 616..632)."""
+    snd = dry.mean(1) * ss(616 / 30., 632 / 30., t); g = rng(980); n = int(.16 * SR); q = np.arange(n) / SR; o = new(); F = np.fft.rfft(snd, N + n)
+    for k in range(2):
+        h = g.normal(size=n) * np.exp(-q / .0174) * ss(.0008, .004, q) * .05
+        for d in (.0010, .0017, .0026): h[int((d + g.uniform(-.0002, .0002)) * SR)] += g.choice([-1., 1.]) * g.uniform(.5, 1.)
+        h = filt(h, band(220, 2400, 1)); h /= np.sqrt((h ** 2).sum()); o[:, k] = np.fft.irfft(F * np.fft.rfft(h, N + n), N + n)[:N]
     return o
 def inside_hum():
     """Inside the hive: a dense warm hum of thousands of fanning bees - 44 detuned wingbeat voices (170-250 Hz, a few harmonics, panned all over) over a 100-124 Hz rumble that beats slowly and
@@ -285,14 +309,19 @@ if __name__ == '__main__':
         late = ss(6.5, 9.0, t)
         for k in stems: stems[k] = stems[k] * (1 - (1 - 10 ** (-(LATE_AIR_DB if k == 'air' else LATE_REST_DB) / 20)) * late)[:, None]
     if HIVE:                                                    # part 3: the outside is muffled and fades through the slot; board, guard and the hive's inside are new (all zero before 16 s)
-        stems['hive'] = stems['hive'] * (1 - (1 - 10 ** (-6. / 20)) * ss(16.5, 18., t))[:, None]          # arriving at the entrance the hum would otherwise swell far above everything else
-        for k in ('wind', 'meadow', 'air', 'hive', 'guards', 'flower'): stems[k] = muffled(stems[k])
-        ins, crk = inside_hum(); stems.update(hop=hop() * HOP_G, brake=brake() * .035 * BRAKE_G, board=board() * BOARD_G, guard=guard() * GUARD_G, inside=ins * INSIDE_G, crackle=crk * CRACKLE_G)
+        dh = np.linalg.norm(EYE - (WLG.HIVE_C + np.array([0, 0, .45])), axis=1); near = np.where(t < 16., 1., np.minimum(1, dh / dh[int(16. * SR)]))
+        stems['hive'] = stems['hive'] * (near ** .80 * (1 - ss(T_SLOT[0] + .45, T_IN + .40, t)))[:, None]      # from 16 s on the hum outside grows much slower than 1 / distance (it would swamp the landing), keeps rising to the slot, then hands over to the hum inside: it is what she walks into, so the slot does not muffle it
+        for k in ('wind', 'meadow', 'air', 'guards', 'flower'): stems[k] = muffled(stems[k])
+        ins, crk = inside_hum(); up = only_rises(stems['hive'] + ins * INSIDE_G, T_TOUCH - .3, 22.2)[:, None]; stems['hive'] = stems['hive'] * up
+        stems.update(hop=hop() * HOP_G, board=board() * BOARD_G, guard=guard() * GUARD_G, inside=ins * up * INSIDE_G, crackle=crk * CRACKLE_G)
+        stems['room'] = room(stems['board'] + stems['guard'] + stems['crackle'] + .6 * stems['hop']) * ROOM_G
     mix = sum(stems.values()) * st(FADE)
     core = (t > .5) & (t < 5.5); mix *= 10 ** (-18.5 / 20) / np.sqrt((mix[core] ** 2).mean())                      # about -16 LUFS for this kind of material
     pk = np.abs(mix).max(1); lim = .88; gn = np.minimum(1, lim / np.maximum(pk, 1e-9)); gn = gaussian_filter1d(-np.maximum.accumulate(-gn[::-1])[::-1] if False else gn, .004 * SR)
     mix = mix * st(np.minimum(gn, 1)); mix = np.tanh(mix * .9) / .9; mix *= min(1, .891 / np.abs(mix).max())
-    mix = normalise(mix)
+    if HIVE:                                                    # fixed gain; normalise() only if that ever leaves the delivery window
+        fixed = mix * 10 ** (HIVE_DB / 20); I, tp = measure(fixed); print('fixed gain %.3f dB: %.2f LUFS, true peak %.2f dBTP' % (HIVE_DB, I, tp)); mix = fixed if abs(I + 16) <= .8 and tp <= -2.6 else normalise(mix)
+    else: mix = normalise(mix)
     for k, x in stems.items(): print('%-7s rms %.4f' % (k, np.sqrt(((x * st(FADE))[core] ** 2).mean())))
     if HIVE:
         for nm, a, b in (('walk on the board', T_TOUCH + .5, T_G[0]), ('guard', T_G[0], T_G[1]), ('inside', T_IN + 1, T_IN + 3.5), ('hop', HOP0 + 2 / 30., HOP0 + 28 / 30.)):

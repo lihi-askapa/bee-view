@@ -7,6 +7,7 @@ Bee View part 3, "Into the hive" (25 s = 750 frames; frames 0-478 are the reused
 Stages: track, render, post, audio, mux, qc (or all). Rendering is resumable (render.py skips finished frames, so 0-478 are never rendered again).
 -First/-Last apply to the render stage only (default 479..749); mux and qc always use the whole film and stop with a message if frames are missing.
 Sets BEE_FAST=1, BEE_TRACK=build\track_hive.npz, BEE_SEG=hive. Output: bee_view_hive.mp4, build\audio_hive.wav, finished frames in build\post_hive (build\quick\post_hive with -Quick; the long film's build\post is left alone), QC report in build\qc_hive (build\qc_hive_quick with -Quick).
+Finish: post.py --crisp --up 2 makes the 1920x1080 picture from the 960x540 render (480x270 with -Quick); -Jobs = its worker processes, -LiftInside = exposure lift in stops inside the hive, -Crf = x264 quality.
 Env BEE_THREADS limits the render threads (render.py reads it). The track comes from src\film_hive.py <build> (WP-A): built when missing, or always with -Stage track.
 #>
 param(
@@ -19,7 +20,10 @@ param(
     [string]$Blender = '',
     [switch]$Quick,                              # whole film at 25% / 16 spp into build\quick, bee_view_hive_quick.mp4
     [switch]$AllowOld,                           # permit rendering frames below 479 (normally never: they are the reused render)
-    [switch]$NoForce                             # post without --force (only to resume an interrupted post run)
+    [switch]$NoForce,                            # post without --force (only to resume an interrupted post run)
+    [ValidateRange(1, 16)][int]$Jobs = 4,        # post: worker processes
+    [ValidateRange(0.0, 2.0)][double]$LiftInside = 0.7,   # post: exposure lift in stops inside the hive after frame ~656 (CRISP lift_inside in post.py); 0.7 = the published film
+    [ValidateRange(0, 40)][int]$Crf = 20         # mux: x264 quality, lower = better and bigger (the 25 s film at 1080p: 18 = ~70 MB, 20 = ~57 MB, 21 = ~50 MB)
 )
 $ErrorActionPreference = 'Stop'
 $NL = 750
@@ -62,7 +66,8 @@ try {
         Invoke-Step $Blender @('-b', '--factory-startup', '-P', 'render.py', '--', $FR, "$First", "$Last", "$Spp", "$ResPct")
     }
     # 3. finish every frame again (--force: the old frames carry the older films' fades)
-    if (Test-Stage 'post') { $pa = @('post.py', $FR, $PO); if (-not $NoForce) { $pa += '--force' }; Invoke-Step $Py $pa }
+    #    the crisp finish at twice the render size (960x540 -> 1920x1080); without these options post.py gives the older films' look
+    if (Test-Stage 'post') { $pa = @('-I', 'post.py', $FR, $PO, '--crisp', '--up', '2', '--jobs', "$Jobs", '--set', ('lift_inside=' + $LiftInside.ToString([cultureinfo]::InvariantCulture))); if (-not $NoForce) { $pa += '--force' }; Invoke-Step $Py $pa }
     # 4. sound for the whole length (25 s)
     if (Test-Stage 'audio') { Invoke-Step $Py @('audio.py', $Wav) }
     # 5. film: all 750 frames from 0
@@ -71,7 +76,7 @@ try {
         if (-not (Test-Path $Wav)) { throw "missing $Wav (run -Stage audio)" }
         Invoke-Step 'ffmpeg' @('-y', '-framerate', '30', '-start_number', '0', '-i', (Join-Path $PO 'p%04d.png'), '-i', $Wav,
             '-frames:v', "$NL", '-t', '25.000', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1',
-            '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-profile:v', 'high', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', $Mp4)
+            '-c:v', 'libx264', '-preset', 'slow', '-crf', "$Crf", '-refs', '4', '-profile:v', 'high', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', $Mp4)
     }
     # 6. quality control: counts, black/frozen/flicker, the joins at 175-185 and 475-485, the dark passage, PSNR, loudness, spectrogram, contact sheet -> $QcDir\report.txt
     if (Test-Stage 'qc') { $qa = @('qc.py', $Mp4, $PO, '--out', $QcDir); if ($Quick) { $qa += '--quick' }; Invoke-Step $Py $qa }

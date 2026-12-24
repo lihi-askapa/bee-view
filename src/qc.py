@@ -61,11 +61,12 @@ def main():
     if not ps: rep('FAIL', 'no post PNGs in ' + fdir)
     else:
         if len(ps) != NFR: rep('WARN', '%d post PNGs (want %d)' % (len(ps), NFR))
-        idx = [int(os.path.basename(p)[1:5]) for p in ps]; ims = [cv2.imread(p, cv2.IMREAD_COLOR) for p in ps]
-        nanb = [i for i, m in zip(idx, ims) if m is None or not np.isfinite(m.astype(np.float32)).all()]
+        idx = [int(os.path.basename(p)[1:5]) for p in ps]; ims = Frames(ps); nanb = []; mean = []; gs = []   # one frame in memory at a time (750 frames of 1920x1080 at once would be 5 GB)
+        for i, m in zip(idx, ims):
+            if m is None: nanb.append(i); continue
+            x = cv2.cvtColor(m, cv2.COLOR_BGR2GRAY).astype(np.float32); mean.append(x.mean()); gs.append(cv2.resize(x, (8 * 16, 8 * 16), interpolation=cv2.INTER_AREA))
         rep('PASS' if not nanb else 'FAIL', 'PNG integrity / NaN-free: %s' % ('ok' if not nanb else 'bad ' + str(nanb)))
-        ims = [m for m in ims if m is not None]; mean = []; gs = []                                  # one gray frame at a time (480 float frames at once would be 1 GB)
-        for m in ims: x = cv2.cvtColor(m, cv2.COLOR_BGR2GRAY).astype(np.float32); mean.append(x.mean()); gs.append(cv2.resize(x, (8 * 16, 8 * 16), interpolation=cv2.INTER_AREA))
+        if nanb: ims = Frames([p for p, i in zip(ps, idx) if i not in nanb]); idx = [i for i in idx if i not in nanb]
         mean = np.array(mean); fade = FADE
         dark = [i for i, m in zip(idx, mean) if m < 3 and not (fade[i] < .99 if fade is not None and i < len(fade) else (i < 8 or i > 171))]
         if HIVE:                                                                                  # part 3: inside the dark passage only mean luma < 1 is a FAIL; 1..3 is reported as a WARN with the frames
@@ -98,13 +99,16 @@ def main():
                 rep('PASS' if not bad else 'WARN', 'join 479|480 flicker/jump check (475-485): brightness step max %.2f (limit %.2f), 8x8 block change max %.2f (limit %.2f), step across the join %.2f / %.2f%s'
                     % (max(jd), jm, max(jb), jbm, float(d[k479]), float(bd[k479]), '; over the limit after frame(s) %s' % bad if bad else ''))
         # ---- PSNR decoded mp4 vs PNG
-        raw, _ = sh(['ffmpeg', '-v', 'error', '-i', mp4, '-an', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-vf', 'scale=in_range=tv:out_range=pc:in_color_matrix=bt709', '-']); fs = W * H * 3; nd = len(raw) // fs
+        dp = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', mp4, '-an', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-vf', 'scale=in_range=tv:out_range=pc:in_color_matrix=bt709', '-'], stdout=subprocess.PIPE); fs = W * H * 3
         low = []; ps_all = []
-        for k in range(min(nd, len(ims))):
-            ph, pw = ims[k].shape[:2]
+        for k, m in enumerate(ims):
+            raw = dp.stdout.read(fs)                                                                  # the decoded film is streamed too
+            if len(raw) < fs: break
+            ph, pw = m.shape[:2]
             if ph > H or pw > W or H - ph > 1 or W - pw > 1: continue
-            dec = np.frombuffer(raw[k * fs:(k + 1) * fs], np.uint8).reshape(H, W, 3)[:ph, :pw]; mse = ((dec.astype(np.float32) - ims[k]) ** 2).mean(); p = 99. if mse < 1e-9 else 10 * np.log10(255 ** 2 / mse); ps_all.append(p)
+            dec = np.frombuffer(raw, np.uint8).reshape(H, W, 3)[:ph, :pw]; mse = ((dec.astype(np.float32) - m) ** 2).mean(); p = 99. if mse < 1e-9 else 10 * np.log10(255 ** 2 / mse); ps_all.append(p)
             if p < 32: low.append((idx[k], round(float(p), 1)))
+        dp.stdout.close(); dp.wait()
         if ps_all: rep('PASS' if not low else 'WARN', 'PSNR mp4 vs PNG: min %.1f dB, mean %.1f dB%s' % (min(ps_all), np.mean(ps_all), '; below 32 dB: %s' % low[:10] if low else ''))
         else: rep('WARN', 'PSNR: nothing comparable (size mismatch?)')
         contact(ims, idx)
@@ -116,8 +120,14 @@ def main():
     else: rep('FAIL', 'loudness could not be measured')
     spectro(mp4); finish()
 
+class Frames:
+    """The post PNGs as a sequence that reads each picture from disk when it is asked for."""
+    def __init__(s, ps): s.ps = ps
+    def __len__(s): return len(s.ps)
+    def __getitem__(s, k): return cv2.imread(s.ps[k], cv2.IMREAD_COLOR)                               # an index past the end raises IndexError, which ends a for loop
+
 def contact(ims, idx):
-    sel = [(i, m) for i, m in zip(idx, ims) if i % 6 == 0]; tw = 192; th = int(round(tw * ims[0].shape[0] / ims[0].shape[1])); cols = 6; rows = (len(sel) + cols - 1) // cols
+    sel = [(i, ims[k]) for k, i in enumerate(idx) if i % 6 == 0]; h0, w0 = ims[0].shape[:2]; tw = 192; th = int(round(tw * h0 / w0)); cols = 6; rows = (len(sel) + cols - 1) // cols
     sheet = np.zeros((rows * th, cols * tw, 3), np.uint8)
     for n, (i, m) in enumerate(sel):
         r, c = divmod(n, cols); t = cv2.resize(m, (tw, th), interpolation=cv2.INTER_AREA).copy(); lab = 'f%d  %.2fs' % (i, i / FPS)

@@ -584,11 +584,13 @@ def _bee_mat_wing():
     tr = t.n('ShaderNodeBsdfTransparent', {0: (.97, .96, .93, 1)})
     body = t.n('ShaderNodeBsdfPrincipled', {'Base Color': t.mix(k, _bee_c4((.16, .14, .11)), _bee_c4((.045, .026, .012))), 'Roughness': t.rng(k, 0, 1, .2, .35), 'Specular IOR Level': .25})
     m1 = t.n('ShaderNodeMixShader', {0: a, 1: tr, 2: body})
-    gl = t.n('ShaderNodeBsdfPrincipled', {'Base Color': (0., 0., 0., 1), 'Roughness': .13, 'Specular IOR Level': .7, 'IOR': 1.56, 'Thin Film Thickness': 430., 'Thin Film IOR': 1.45,
+    # no thin film (it was 430 nm): under the warm hive light at +5 stops the film turned the wings' whole reflection salmon pink (hanging bee, frames 662-686)
+    # and mint green (the raised wing, 716-748); the gloss itself is .06 of what it was, or the wings glow pale instead
+    gl = t.n('ShaderNodeBsdfPrincipled', {'Base Color': (0., 0., 0., 1), 'Roughness': .13, 'Specular IOR Level': .7, 'IOR': 1.56,
                                           'Normal': t.bump(n, .000002, .3)})
     blk = t.n('ShaderNodeEmission', {1: 0.})
     fc = t.n('ShaderNodeLayerWeight', {'Blend': .5}).outputs['Facing']
-    g2 = t.n('ShaderNodeMixShader', {0: t.m('MULTIPLY', t.m('MULTIPLY', t.m('SUBTRACT', 1., k), .55), t.m('SUBTRACT', 1., t.m('MULTIPLY', t.m('POWER', fc, 3.), .9))), 1: blk, 2: gl})
+    g2 = t.n('ShaderNodeMixShader', {0: t.m('MULTIPLY', t.m('MULTIPLY', t.m('SUBTRACT', 1., k), .55 * .06), t.m('SUBTRACT', 1., t.m('MULTIPLY', t.m('POWER', fc, 3.), .9))), 1: blk, 2: gl})
     geo = t.n('ShaderNodeNewGeometry'); cosv = t.m('ABSOLUTE', t.v('DOT_PRODUCT', geo.outputs['True Normal'], geo.outputs['Incoming'], out=1))
     vis = t.rng(cosv, .12, .45, 0, 1, True)                                             # seen edge-on the sheet would read as a hard bright mirror line: let it go clear
     t.out(t.n('ShaderNodeMixShader', {0: vis, 1: t.n('ShaderNodeBsdfTransparent', {0: (1., 1., 1., 1)}), 2: t.n('ShaderNodeAddShader', {0: m1, 1: g2})})); return m
@@ -1384,10 +1386,13 @@ def _mat_honey_climb():
     if not t: return m
     cr = t.attr('cr', True); ob = t.coord('Object')
     hc = t.ramp(cr, [(0., (.80, .50, .10)), (.5, (.66, .34, .05)), (1., (.46, .18, .025))])
-    p = t.n('ShaderNodeBsdfPrincipled', {'Base Color': hc, 'Roughness': .015, 'Specular IOR Level': .8, 'IOR': 1.49, 'Coat Weight': 1., 'Coat Roughness': .005,
-                                         'Normal': t.bump(t.noise(ob, 1400., 2, .5), .000004, .1)})
+    # The gloss is a lobe of its own, soft and honey-tinted. As a mirror (roughness .015 + a full coat) the honey showed wpc_light_sheen's strip itself:
+    # ~7-10 x white with hard edges, clipped paper-white (frames 712-748). The strip and its light on everything else are unchanged.
+    nl = t.bump(t.noise(ob, 1400., 2, .5), .000004, .1)
+    p = t.n('ShaderNodeBsdfPrincipled', {'Base Color': hc, 'Roughness': .5, 'Specular IOR Level': 0., 'IOR': 1.49, 'Normal': nl})
     tr = t.n('ShaderNodeBsdfTranslucent', {0: t.hsv(hc, .5, 1.2, 1.5)})
-    t.out(t.n('ShaderNodeMixShader', {0: .30, 1: p, 2: tr})); return m
+    gl = t.n('ShaderNodeBsdfAnisotropic', {'Color': (.42, .26, .12, 1), 'Roughness': .18, 'Normal': nl})
+    t.out(t.n('ShaderNodeMixShader', {0: t.n('ShaderNodeFresnel', {'IOR': 1.49, 'Normal': nl}), 1: t.n('ShaderNodeMixShader', {0: .30, 1: p, 2: tr}), 2: gl})); return m
 
 def _climb_cells(Mw, TR, NF):
     """The money shot (rows >= 690): the cells of comb 5's alley face right in front of her hold brimming, glistening honey, a few capped-honey and
@@ -1420,6 +1425,25 @@ CLIMB_LIGHT = dict(wpc_light_alley0=7.0, wpc_light_alley1=2.0, wpc_light_alley2=
 CLIMB_FILL, CLIMB_FILL_DZ, CLIMB_FILL2 = 5e-5, .010, 2.2e-5    # W, m above her eye; W (the fill beside her eye)
 CLIMB_SHEEN = .0006                                             # W, glossy-only strip
 
+# ------------------------------------------------------------------------------------------------ her own antennae in the dark
+ANT_IN = (598, 612)                                             # frames: the last with the outdoor look, the first fully in the indoor one. While her head goes in under the entrance and the camera moves
+                                                                # fastest; with post.py's lift (+1 -> +2.4 stops here) her antennae then darken steadily, as if into the shade, where the old ones turned pale blue-grey
+def _antenna_inside(NF):
+    """Her antennae hang ~2 mm from the eye, in the strongest light in the picture (the daylight from the slot behind her and the floor strips). At the eye's
+    +5 stops inside, even a .045 cuticle, all lobes together (base, gloss, coat, sheen), goes pale. So mats.antenna()'s node tree, in this film only, gets a
+    keyed value 0 -> 1 over ANT_IN that takes its reflectance down to a dark, matt brown with a faint warm fuzz at the edge. Value 0 = the material as it was,
+    exactly (every frame <= ANT_IN[0]). A shader value is read once per frame, at its centre: the same whatever the order of the frames or the process."""
+    m = bpy.data.materials.get('antenna')
+    if m is None or NF <= ANT_IN[0]: return
+    t = NT(m.node_tree, False); p = [n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled'][0]; I = p.inputs
+    v = t.n('ShaderNodeValue'); v.name = 'wpc_inside'; k = v.outputs[0]; fr = np.arange(ANT_IN[0], ANT_IN[1] + 1)
+    animate(m.node_tree, 'nodes["wpc_inside"].outputs[0].default_value', fr, _ss(ANT_IN[0], ANT_IN[1], fr.astype(float))[:, None])
+    def old(nm): s = I[nm]; return s.links[0].from_socket if s.links else (tuple(s.default_value) if hasattr(s.default_value, '__len__') else s.default_value)
+    def less(nm, f): t.put(I[nm], t.m('MULTIPLY', old(nm), t.m('SUBTRACT', 1., t.m('MULTIPLY', k, 1. - f))))      # x f inside
+    c = old('Base Color'); t.put(I['Base Color'], t.mix(k, c, t.mix(1., c, (.14, .088, .048, 1), 'MULTIPLY')))
+    less('Specular IOR Level', .25); less('Coat Weight', 0.); less('Sheen Weight', .45)
+    t.put(I['Specular Tint'], t.mix(k, old('Specular Tint'), (1., .62, .35, 1))); t.put(I['Sheen Tint'], t.mix(k, old('Sheen Tint'), (1., .55, .24, 1))); t.put(I['Roughness'], t.m('ADD', old('Roughness'), t.m('MULTIPLY', k, .12)))
+
 # ------------------------------------------------------------------------------------------------ entry point
 def build(s):
     import bee_scene as BS
@@ -1436,4 +1460,5 @@ def build(s):
     _climb(Mw, TR, NF)                                                                                # her climb (loaded track, rows >= 690): keys >= 690 only
     _climb_cells(Mw, TR, NF)
     _climb_late(TR, NF)
+    _antenna_inside(NF)
     print(f'@@ wpc: inside built in {time.time() - t0:.1f}s', flush=True)

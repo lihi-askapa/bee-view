@@ -8,6 +8,7 @@ no scans, no downloaded 3D models, no stock sounds, and no AI image or video mod
 legs and antennae, the hive, the combs, the sky and the sound track are all built by Python scripts (NumPy / SciPy for
 the geometry and the sound, Blender 5.3 Cycles for the picture), then finished with Python post-processing, muxed with
 ffmpeg and checked by an automated quality-control script.
+The film was made with Claude Opus 5.5 and refined with Claude Opus 5.6.
 
 There are three films. Each one is built on top of the previous one's frames, so the frames are only rendered once:
 
@@ -17,7 +18,8 @@ There are three films. Each one is built on top of the previous one's frames, so
 | Part 2, "The way home" | `make-long.ps1` | 16 s | 0-479 | Part 1, then the bee brakes, turns back, looks back at the daisy and flies home to the hive |
 | Part 3, "Into the hive" | `make-hive.ps1` | 25 s | 0-749 | Part 2, then touchdown on the landing board, the walk, the guard bee, in through the slot, in under the combs, fade out |
 
-Output is 960x540, 30 fps, H.264 video with a 256 kbit/s AAC stereo sound track.
+The frames are rendered at 960x540. Parts 1 and 2 are also 960x540; part 3 (the 25 s film) is 1920x1080, an enlargement of the
+960x540 render made by the finishing step, not a 1080p render. All are 30 fps, H.264 video with a 256 kbit/s AAC stereo sound track.
 
 ---
 
@@ -52,7 +54,8 @@ Notes:
 Time is the real cost of this project. On a 16-thread laptop CPU (no GPU), one **full-quality frame**
 (960x540, 64 samples per pixel, OpenImageDenoise) took **about 85-160 seconds**. The three films together need about
 750 frames to render, so a **full-quality run is roughly a day of continuous rendering** (the pieces: part 1 = 180 frames,
-part 2 = 301 more, part 3 = 271 more). The track building, post-processing, audio, ffmpeg and QC take a few minutes in total.
+part 2 = 301 more, part 3 = 271 more). The finishing step of the 25 s film takes about 25 minutes (750 frames, 4 workers);
+the track building, audio, ffmpeg, QC and the finishing of parts 1 and 2 take a few minutes each.
 
 **Try it first in `-Quick` mode** (25 % size = 240x135, 16 samples): about **2-3 seconds per frame**, so a whole quick film takes
 well under an hour. It looks small and noisy but shows the same film and runs all stages, so you find problems early.
@@ -164,9 +167,9 @@ Every make script runs the same stages, in this order:
 |---|---|---|
 | **track** (`film` in `make.ps1`) | Builds the "track": a `.npz` file with one row per frame: eye position, gaze, focus, exposure, antennae, wings, legs, fade. | Python |
 | **render** | Blender Cycles renders `r####.png` (16-bit PNG, AgX tone mapping) into `build\frames`. Resumable. | Blender |
-| **post** | Glare, colour fringe, vignette, fade and grain -> 8-bit `p####.png`. | Python |
+| **post** | Glare, colour fringe, vignette, fade and grain -> 8-bit `p####.png`. In `make-hive.ps1` it is the crisp finish, which also enlarges to 1920x1080 (see below). | Python |
 | **audio** | Synthesises the sound track from the same track (wing buzz, wind, meadow, hive hum, footsteps, guard bee ...). | Python |
-| **mux** | ffmpeg joins the frames and the sound into the mp4 (H.264 CRF 17, AAC 256k). | ffmpeg |
+| **mux** | ffmpeg joins the frames and the sound into the mp4 (H.264 CRF 17, in `make-hive.ps1` CRF 20 by default; AAC 256k). | ffmpeg |
 | **qc** | Automated checks of the finished mp4 and frames, writes `report.txt`. | Python, ffmpeg |
 
 ### Parameters (PowerShell switches of the make scripts)
@@ -175,14 +178,17 @@ Every make script runs the same stages, in this order:
 |---|---|---|
 | `-Stage <name>` | all three | `all` (default) or one of `track` (`film` in `make.ps1`), `render`, `post`, `audio`, `mux`, `qc`. |
 | `-First <n>` / `-Last <n>` | all three | First and last frame to **render** (render stage only; mux and qc always use the whole film). Defaults: make.ps1 0-179; make-long.ps1 179-479; make-hive.ps1 479-749. In make.ps1 they also set the part of the film that is muxed. |
-| `-Spp <n>` | all three | Maximum samples per pixel (adaptive sampling stops earlier where the picture is clean). `0` (default) = 64 for make-long / make-hive (16 with `-Quick`). **`make.ps1` passes the default 0 straight on to render.py, so with `make.ps1` always give `-Spp` yourself (64 for the full film);** `-Quick` sets 16 for you. |
-| `-ResPct <1-100>` | all three | Resolution as a percentage of 960x540 (100 = full). |
-| `-Quick` | all three | Whole film at 25 % size and 16 samples, in `build\quick\...` (separate from the full-quality frames), output `bee_view_quick.mp4`, `bee_view_long_quick.mp4`, `bee_view_hive_quick.mp4`. QC runs with `--quick` (it expects the small frame size). |
+| `-Spp <n>` | all three | Maximum samples per pixel (adaptive sampling stops earlier where the picture is clean). `0` (default) = 64 (16 with `-Quick`). |
+| `-ResPct <1-100>` | all three | Render resolution as a percentage of 960x540 (100 = full). `make-hive.ps1` then doubles it in the post stage. |
+| `-Quick` | all three | Whole film at 25 % size and 16 samples, in `build\quick\...` (separate from the full-quality frames), output `bee_view_quick.mp4`, `bee_view_long_quick.mp4`, `bee_view_hive_quick.mp4`. QC runs with `--quick` (it expects the small frame size). The quick part 3 film is 480x270. |
 | `-Lite` | `make.ps1` only | Lighter meadow (sets `BEE_FAST=1`): about a third faster. Parts 2 and 3 always use it, so part 1 must be rendered with `-Lite` if you want the three films to join seamlessly. |
 | `-Py <path>` | all three | Python to use. Default: `.venv\Scripts\python.exe` in the repository if it exists, else `python` from PATH. |
 | `-Blender <path>` | all three | Path to `blender.exe`. Default: the newest `C:\Program Files\Blender Foundation\*\blender.exe`. If Blender is elsewhere you **must** pass this. |
 | `-AllowOld` | `make-long.ps1`, `make-hive.ps1` | Permit rendering frames below 179 (long) / 479 (hive). Normally refused, because those frames are the reused render of the earlier film. |
 | `-NoForce` | `make-long.ps1`, `make-hive.ps1` | Post-process without `--force`: only frames not done yet. Only for resuming an interrupted post run. Normally all frames are finished again, because older frames carry the earlier film's fade-out. |
+| `-Jobs <1-16>` | `make-hive.ps1` | Number of worker processes of the post stage. Default 4. |
+| `-LiftInside <0-2>` | `make-hive.ps1` | How much the post stage brightens the inside of the hive, in exposure stops. Default 0.7, as in the published film. |
+| `-Crf <0-40>` | `make-hive.ps1` | Video quality of the mp4 (x264 CRF): lower = better and a bigger file. Default 20. |
 
 Examples:
 
@@ -195,6 +201,32 @@ Examples:
 .\make.ps1 -Blender "D:\Apps\Blender 5.3\blender.exe" -Py C:\Python312\python.exe -Quick -Lite
 ```
 (Prefix each with `powershell -ExecutionPolicy Bypass -File ` and the script path, as shown earlier.)
+
+### The crisp finish of the 25 s film
+
+`make-hive.ps1` finishes its frames with `post.py --crisp --up 2`: every 960x540 render is enlarged to 1920x1080 (it is
+**not** rendered at 1080p, so no new detail appears), with less softening, gentle sharpening and local contrast, a weaker
+colour fringe, less grain, and an exposure lift around the guard bee, the slot and the inside of the hive. All 750 frames
+take about 25 minutes with 4 workers. `make.ps1` and `make-long.ps1` use the older, softer finish at 960x540.
+
+The options of `post.py` (`make-hive.ps1` sets them for you):
+
+| Option | Meaning |
+|---|---|
+| `--crisp` | The sharper finish. Without it `post.py` works as for parts 1 and 2. |
+| `--up <n>` | Enlarge n times before finishing (2: 960x540 -> 1920x1080). Needs `--crisp`. |
+| `--set name=value,...` | Change values of the finish, e.g. `lift_inside`, `grain`, `fringe` (the full list is `CRISP` in `post.py`). Needs `--crisp`. |
+| `--jobs <n>` | Number of worker processes. |
+| `--frames A-B` | Only these frames. |
+| `--force` | Finish frames again even if they are already done. |
+
+To try other values on a short range without touching the film's frames (after the frames were rendered):
+
+```powershell
+$env:BEE_TRACK = "$PWD\build\track_hive.npz"     # without it post.py reads the 6 s track
+.\.venv\Scripts\python.exe -I src\post.py build\frames build\post_try --crisp --up 2 --jobs 4 --set lift_inside=0.7,grain=0.4 --frames 656-694
+Remove-Item Env:BEE_TRACK
+```
 
 ### Environment variables
 
@@ -232,7 +264,7 @@ Most are set by the make scripts. You set them yourself for single stills or to 
 | `src\hive_inside.py` | Part 3: the inside of the hive (combs, cells, bees on the combs). |
 | `src\hive_guard.py` | Part 3: the hero guard bee that meets her on the landing board. |
 | `src\render.py` | Runs inside Blender: Cycles settings, renders frames, checks each one, skips finished ones. |
-| `src\post.py` | Glare, colour fringe, vignette, fade, grain: 16-bit renders -> 8-bit finished frames. |
+| `src\post.py` | Glare, colour fringe, vignette, fade, grain: 16-bit renders -> 8-bit finished frames. With `--crisp` (the 25 s film): sharper, and optionally enlarged. |
 | `src\audio.py` | Synthesises the whole sound track with NumPy (no samples) from the track. |
 | `src\qc.py` | Quality control of the finished film (counts, black/frozen frames, flicker, loudness, spectrogram ...). |
 | `tools\check_invisible.py` | Proof that everything added by the long film is invisible in the 180 reused frames (needs `build\long-test\extras_manifest.npz`, which a `BEE_SEG=new` scene build writes). |
