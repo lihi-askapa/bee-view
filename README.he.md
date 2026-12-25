@@ -4,6 +4,10 @@
 
 **[English: README.md](README.md)** (אותו מדריך באנגלית, עם עוד פרטים טכניים)
 
+[![תצוגה מקדימה של הסרט: מעל האחו, על חיננית, הביתה לכוורת ופנימה אל החלות](docs/preview.webp)](https://github.com/lihi-askapa/bee-view/releases/tag/film-1.0)
+
+**[לצפייה בסרט המוגמר](https://github.com/lihi-askapa/bee-view/releases/tag/film-1.0)** (25 שניות, 1920×1080, עם סאונד). התצוגה שלמעלה קטנה, מקוצרת ובלי קול.
+
 Bee View הוא סרט קצר שמראה את העולם דרך עיניים של דבורת דבש: טיסה נמוכה מעל אחו שטוף שמש, נחיתה על חיננית, טיסה הביתה, והליכה פנימה דרך הפתח של כוורת.
 **הכול נוצר על ידי הקוד שבתיקייה `src`**: בלי תמונות, בלי סריקות, בלי מודלים תלת־ממדיים שהורדו מהאינטרנט, בלי צלילים מוכנים ובלי מודלים של בינה מלאכותית ליצירת תמונה או וידאו.
 האחו, הרגליים והאנטנות של הדבורה, הכוורת, חלות הדבש, השמיים והסאונד – הכול נבנה בסקריפטים של Python
@@ -63,7 +67,7 @@ Windows 10 או 11 (64 סיביות). הסקריפטים הם PowerShell (נבד
 ```powershell
 # 1. להוריד את הקוד
 git clone https://github.com/lihi-askapa/bee-view.git bee-view     # או להוריד ZIP מ־GitHub ולפתוח אותו
-cd bee-view
+cd bee-view                                                          # אחרי ZIP שם התיקייה הוא bee-view-main
 
 # 2. סביבת Python פרטית עם החבילות (numpy, scipy, opencv-python, pillow)
 python -m venv .venv
@@ -75,6 +79,7 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
 `setup.ps1` מעתיק את הקבצים מהתיקייה `tracks` אל `build`, ובסוף בודק אם נמצאו Blender, ffmpeg וחבילות Python. קראו את השורות האחרונות: כל שורה שכתוב בה `NOT FOUND` צריכה תיקון לפני שממשיכים.
+בנתיב של התיקייה מותרים רווחים ואותיות בעברית, אבל לא `[`, `]` או `%`.
 
 **למה כל פקודה מתחילה ב־`powershell -ExecutionPolicy Bypass -File`?** Windows בדרך כלל חוסם הרצת קבצי `.ps1` ("running scripts is disabled on this system").
 הפקודה הזו מתירה את הסקריפט לריצה אחת בלבד ולא משנה שום הגדרה במחשב. (אם הורדתם ZIP, ייתכן שצריך פעם אחת בתיקייה: `Get-ChildItem -Recurse | Unblock-File`.)
@@ -90,6 +95,7 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ### 3א. סרט ראשון מהיר (בערך חצי שעה של ציור)
 
 הסרטים נבנים זה על זה, ולכן מריצים לפי הסדר. הדגל `-Lite` **חובה** בחלק 1, כי חלקים 2 ו־3 נבנו על חלק 1 שצויר עם האחו הקל יותר (`BEE_FAST=1`); בחלקים 2 ו־3 הסקריפט מגדיר את זה בעצמו.
+אם מדלגים על שלב, הסקריפט הבא עוצר מיד ואומר מה להריץ קודם.
 
 ```powershell
 # חלק 1: 6 שניות, 240×135 (בערך 10 דקות)  ->  bee_view_quick.mp4
@@ -172,7 +178,7 @@ Remove-Item Env:BEE_*                       # לנקות את המשתנים א�
 דוגמאות (לפני כל אחת: `powershell -ExecutionPolicy Bypass -File` ונתיב הסקריפט):
 
 ```powershell
-.\make-hive.ps1 -Stage render -First 600 -Last 700 -Spp 32 -ResPct 50      # חלק מהסרט, חצי גודל
+.\make-hive.ps1 -Stage render -First 600 -Last 700 -Spp 32 -ResPct 50      # חלק מהסרט, חצי גודל (ראו את האזהרה ב־3ג: אחר כך מוחקים את הפריימים האלה)
 .\make-hive.ps1 -Stage post                                                # רק לעבד את הפריימים מחדש
 .\make-hive.ps1 -Stage audio                                               # רק סאונד  ->  build\audio_hive.wav
 .\make-hive.ps1 -Stage mux ; .\make-hive.ps1 -Stage qc
@@ -239,6 +245,7 @@ Remove-Item Env:BEE_TRACK
 | `tools\check_invisible.py` | בדיקה שכל מה שהסרט הארוך הוסיף בלתי נראה ב־180 הפריימים הישנים. |
 | `make*.ps1`, `setup.ps1` | הצינורות של שלושת הסרטים, וההכנה החד־פעמית. |
 | `tracks\*.npz` | קבצי המסלול הקפואים. |
+| `tools\preflight.ps1` | משמש את סקריפטי make: בודק את Blender, Python, החבילות ו־ffmpeg לפני שמתחילים לעבוד. |
 | `docs\` | מסמכי תכנון (סטוריבורד, סגנון, תכנון הסרט הארוך, ביקורת השימוש החוזר) – באנגלית. |
 
 ---
@@ -269,7 +276,7 @@ Remove-Item Env:BEE_TRACK
 
 * `track_old.npz` (6 שניות), `track_long.npz` (16) ו־`track_hive.npz` (25) מגיעים כקבצים **קפואים**. לא "משפרים" אותם.
 * `track_hive_v1.npz` הוא הגרסה הראשונה של מסלול 25 השניות. מיקום החלות והדבורים בכוורת קפוא עליו, והמסלול הסופי מעתיק ממנו את שורות 0–689.
-  שימו לב: הרצת `film_hive.py` לבדו כותבת את תוכן **v1** לתוך `build\track_hive.npz`; המסלול הסופי מגיע מ־`film_hive.py --v2`. לכן `setup.ps1` מעתיק את הסופי.
+  שימו לב: הרצת `film_hive.py` לבדו כותבת את תוכן **v1** לתוך `build\track_hive.npz`; המסלול הסופי מגיע מ־`film_hive.py --v2`. לכן `setup.ps1` מעתיק את הסופי. `make-hive.ps1 -Stage track` מריץ את שניהם ושומר את הסופי.
 * בבדיקה, בוני המסלולים הם דטרמיניסטיים: `film.py`, `film_long.py`, `film_hive.py` ו־`film_hive.py --v2` שחזרו את קבצי ה־`.npz` המצורפים בדיוק (אותם בייטים). הקבצים מצורפים לבטיחות ולמהירות.
 
 **לשנות משהו בבטחה:**
@@ -288,8 +295,9 @@ Remove-Item Env:BEE_TRACK
 ## 8. פתרון בעיות
 
 * **"running scripts is disabled on this system"** – מריצים עם `powershell -ExecutionPolicy Bypass -File .\סקריפט.ps1`.
-* **`Cannot find path 'C:\Program Files\Blender Foundation\*'`** או שלב render נכשל מיד – Blender לא במקום שהסקריפט מחפש. מתקינים, או מוסיפים `-Blender "D:\...\blender.exe"`.
-* **`ffmpeg` לא מזוהה** – `winget install --id Gyan.FFmpeg -e` ופותחים חלון PowerShell **חדש**. רק שלבי mux ו־qc צריכים אותו.
+* **`Blender not found ...`** – Blender לא במקום שהסקריפט מחפש. מתקינים, או מוסיפים `-Blender "D:\...\blender.exe"`.
+* **`ffmpeg not found on PATH`** – `winget install --id Gyan.FFmpeg -e` ופותחים חלון PowerShell **חדש**. שלבי audio, mux ו־qc צריכים אותו.
+* **`N reused frames ... are missing`** – הסרטים נבנים זה על זה. מריצים קודם את הסקריפטים הקודמים (סעיף 3).
 * **`ModuleNotFoundError: No module named 'scipy'` (או cv2, PIL)** – החבילות לא ב־Python שהסקריפט השתמש בו. מריצים `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` ומוודאים ש־`.venv` קיים, או משתמשים ב־`-Py`.
 * **`missing ...\build\track_long.npz`** – מריצים `setup.ps1`.
 * **`frames 0-178 are the reused 6 s render; pass -AllowOld`** – ביקשתם לצייר מתחת לטווח המותר. קודם מציירים את חלק 1 עם `make.ps1`.

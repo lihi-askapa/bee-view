@@ -5,7 +5,7 @@ Bee View: builds the film from nothing but the code in src\.
 Stages: film, render, post, audio, mux, qc (or all). -Quick = fast preview of the whole film in build\quick. Rendering is resumable: finished frames in build\frames are kept.
 #>
 param(
-    [string]$Stage = 'all',
+    [ValidateSet('all', 'film', 'render', 'post', 'audio', 'mux', 'qc')][string]$Stage = 'all',
     [ValidateRange(0, 179)][int]$First = 0,
     [ValidateRange(0, 179)][int]$Last = 179,
     [int]$Spp = 0,                                # 0 = 64 (16 with -Quick)
@@ -16,10 +16,12 @@ param(
     [switch]$Lite                                # lighter meadow (BEE_FAST=1): about a third faster per frame
 )
 if ($Lite) { $env:BEE_FAST = '1' } else { Remove-Item Env:BEE_FAST -ErrorAction SilentlyContinue }
+Remove-Item Env:BEE_TRACK, Env:BEE_SEG -ErrorAction SilentlyContinue   # left over from make-long / make-hive run in the same window
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Src = Join-Path $Root 'src'; $B = Join-Path $Root 'build'
 if (-not $Blender) { $Blender = (Get-ChildItem 'C:\Program Files\Blender Foundation\*\blender.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName }
+. (Join-Path $Root 'tools\preflight.ps1')
 function Invoke-Step { param([string]$Exe, [string[]]$Arguments)
     Write-Host ">> $Exe $($Arguments -join ' ')"
     & $Exe @Arguments

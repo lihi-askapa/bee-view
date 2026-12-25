@@ -2,6 +2,10 @@
 
 **[עברית: README.he.md](README.he.md)** (the same guide in simple Hebrew)
 
+[![Preview of the film: over the meadow, onto a daisy, home to the hive and in under the combs](docs/preview.webp)](https://github.com/lihi-askapa/bee-view/releases/tag/film-1.0)
+
+**[Watch the finished film](https://github.com/lihi-askapa/bee-view/releases/tag/film-1.0)** (25 seconds, 1920x1080, with sound). The preview above is small, shortened and silent.
+
 Bee View is a short film seen through the eyes of a honeybee: low flight over a sunlit meadow, a landing on a daisy,
 the flight home, and a walk in through the slot of a beehive. **Everything is made by the code in `src/`**: no photos,
 no scans, no downloaded 3D models, no stock sounds, and no AI image or video models. The meadow, the bee's own
@@ -71,7 +75,7 @@ Open **PowerShell** (not cmd).
 ```powershell
 # 1. get the code
 git clone https://github.com/lihi-askapa/bee-view.git bee-view     # or download the ZIP from GitHub and unzip it
-cd bee-view
+cd bee-view                                                          # after a ZIP the folder is called bee-view-main
 
 # 2. a private Python environment with the packages (numpy, scipy, opencv-python, pillow)
 python -m venv .venv
@@ -84,6 +88,7 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1
 
 `setup.ps1` copies the files from `tracks\` into `build\` and then reports whether it found Blender, ffmpeg and the
 Python packages. Read its last lines: anything that says `NOT FOUND` must be fixed before you continue.
+The folder path may contain spaces and non-English letters, but not `[`, `]` or `%`.
 
 **PowerShell execution policy.** Windows normally blocks `.ps1` scripts ("running scripts is disabled on this
 system"). That is why every command in this guide starts with `powershell -ExecutionPolicy Bypass -File ...`: it
@@ -104,6 +109,7 @@ if you prefer.
 
 The films build on each other, so run them in order. `-Lite` is **required** for the quick/full part 1 because parts 2 and 3
 were made on top of part 1 rendered with the lighter meadow (`BEE_FAST=1`); the make-long and make-hive scripts set that themselves.
+If you skip a step, the next script stops at once and tells you which one to run first.
 
 ```powershell
 # Part 1: 6 s, 240x135 (about 10 minutes). -> bee_view_quick.mp4
@@ -193,7 +199,7 @@ Every make script runs the same stages, in this order:
 Examples:
 
 ```powershell
-.\make-hive.ps1 -Stage render -First 600 -Last 700 -Spp 32 -ResPct 50      # part of the film, half size
+.\make-hive.ps1 -Stage render -First 600 -Last 700 -Spp 32 -ResPct 50      # part of the film, half size (see the warning in 3c: delete these frames afterwards)
 .\make-hive.ps1 -Stage post                                                # only finish the frames again
 .\make-hive.ps1 -Stage audio                                               # only the sound -> build\audio_hive.wav
 .\make-hive.ps1 -Stage mux ; .\make-hive.ps1 -Stage qc
@@ -269,6 +275,7 @@ Most are set by the make scripts. You set them yourself for single stills or to 
 | `src\qc.py` | Quality control of the finished film (counts, black/frozen frames, flicker, loudness, spectrogram ...). |
 | `tools\check_invisible.py` | Proof that everything added by the long film is invisible in the 180 reused frames (needs `build\long-test\extras_manifest.npz`, which a `BEE_SEG=new` scene build writes). |
 | `make.ps1`, `make-long.ps1`, `make-hive.ps1` | The pipelines of the three films. |
+| `tools\preflight.ps1` | Used by the make scripts: checks Blender, Python, the packages and ffmpeg before any work starts. |
 | `setup.ps1` | Copies the frozen tracks into `build\` and checks the tools. |
 | `tracks\*.npz` | The frozen input tracks (see section 7). |
 | `docs\` | Design notes: STORYBOARD (part 1 shot by shot), STYLE, CONTRACT, PLAN-long (how part 2 reuses part 1), REUSE-audit. Some notes mention files of the author's working folder that are not in this repository. |
@@ -309,7 +316,7 @@ That is why:
   `make.ps1` skips its `film` stage when `build\track_old.npz` exists, and the long and hive stages copy old rows from the earlier tracks.
 * `tracks\track_hive_v1.npz` is the first 25 s version. The comb and bee placement inside the hive (`hive_inside.py`) is frozen on it, and the
   final track `track_hive.npz` (the "v2 ending", where she climbs up onto a comb) copies rows 0-689 from it.
-  Note: running `film_hive.py` alone writes the *v1* content to `build\track_hive.npz`; the final one comes from `film_hive.py --v2` (written as `build\track_hive_v2.npz`, identical to `tracks\track_hive.npz`).
+  Note: running `film_hive.py` alone writes the *v1* content to `build\track_hive.npz`; the final one comes from `film_hive.py --v2` (written as `build\track_hive_v2.npz`, identical to `tracks\track_hive.npz`). `make-hive.ps1 -Stage track` runs both and keeps the final one.
 * The track builders are deterministic: in a test, `film.py`, `film_long.py`, `film_hive.py` and `film_hive.py --v2` reproduced the shipped `.npz` files value-for-value (identical bytes).
   So the shipped files are there for safety and speed, not because they cannot be regenerated.
 * `docs\PLAN-long.md` and `docs\REUSE-audit.md` explain the design and the checks in detail.
@@ -332,8 +339,9 @@ and the thread count, your pixels may not be bit-identical to the published film
 ## 8. Troubleshooting
 
 * **"running scripts is disabled on this system"**: use `powershell -ExecutionPolicy Bypass -File .\script.ps1`, as in this guide.
-* **`Get-ChildItem : Cannot find path 'C:\Program Files\Blender Foundation\*'`** or the render stage fails at once: Blender is not where the scripts look. Install it, or pass `-Blender "D:\...\blender.exe"`.
-* **`ffmpeg` is not recognised**: install it (`winget install --id Gyan.FFmpeg -e`), then open a **new** PowerShell window. Only the mux and qc stages need it.
+* **`Blender not found ...`**: Blender is not where the scripts look. Install it, or pass `-Blender "D:\...\blender.exe"`.
+* **`ffmpeg not found on PATH`**: install it (`winget install --id Gyan.FFmpeg -e`), then open a **new** PowerShell window. The audio, mux and qc stages need it.
+* **`N reused frames ... are missing`**: the films are built on each other. Run the earlier scripts first (section 3).
 * **`ModuleNotFoundError: No module named 'scipy'` (or cv2, PIL)**: the packages are not in the Python the script used. Run `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` and make sure `.venv` exists, or pass `-Py`.
 * **`missing ...\build\track_long.npz` / `track_hive.npz`**: run `setup.ps1` (it copies the tracks into `build\`).
 * **`frames 0-178 are the reused 6 s render; pass -AllowOld ...`**: you asked to render below the allowed range. Render part 1 with `make.ps1` first; use `-AllowOld` only if you really want those frames re-rendered with the new scene.

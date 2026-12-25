@@ -13,8 +13,11 @@ TR = dict(np.load(TRACK)); FADE = TR['fade']; NFR = len(FADE)
 OLD_N = 479                                                                          # part 3 (track of 750 rows): frames 479.. are the new scene
 EV = np.asarray(TR['ev'], np.float32) if NFR >= 750 and 'ev' in TR else None         # its eye adaptation raises 'ev' by ~5 stops inside the hive; the 6 s and long films are untouched (EV None)
 
+def imread(p, flags): return cv2.imdecode(np.fromfile(p, np.uint8), flags)          # cv2.imread / imwrite cannot open non-ASCII paths on Windows
+def imwrite(p, a): cv2.imencode('.png', a)[1].tofile(p)
+
 def frame(src, dst, i):
-    a = cv2.imread(src, cv2.IMREAD_UNCHANGED)[..., :3][..., ::-1].astype(np.float32) / 65535.; h, w = a.shape[:2]
+    a = imread(src, cv2.IMREAD_UNCHANGED)[..., :3][..., ::-1].astype(np.float32) / 65535.; h, w = a.shape[:2]
     a = cv2.GaussianBlur(a, (0, 0), .55 * max(w, h) / 960.)                    # very light softening to take the CG edge off
     lin = a ** 2.2                                                                    # back to roughly linear light for the glare
     hi = np.clip(lin - .55, 0, None); s = max(w, h) / 960.
@@ -30,7 +33,7 @@ def frame(src, dst, i):
     if EV is None or i < OLD_N: o = o + n[..., None] * (.018 * (1 - o) * np.sqrt(np.clip(o, 0, 1)) + .004)        # grain, strongest in the mid-tones
     else:                                                                              # part 3 inside the hive: the picture is brightened by up to ~5 stops and already carries more noise; the grain eases off with the ev (-35 % at +5 stops) so it does not read as snow
         gk = 1 - .35 * float(np.clip((EV[min(i, len(EV) - 1)] - EV[OLD_N - 1]) / 5., 0, 1)); o = o + n[..., None] * (.018 * (1 - o) * np.sqrt(np.clip(o, 0, 1)) + .004) * gk
-    cv2.imwrite(dst, (np.clip(o, 0, 1) * 255 + .5).astype(np.uint8)[..., ::-1])
+    imwrite(dst, (np.clip(o, 0, 1) * 255 + .5).astype(np.uint8)[..., ::-1])
 
 # ---------------------------------------------------------------- the crisp finish (--crisp)
 CRISP = dict(
@@ -55,7 +58,7 @@ def lift(i, P):
 LUM = np.array([.2126, .7152, .0722], np.float32)
 def crisp(src, dst, i, P, up=1):
     """frame() with less softening, on an (optionally enlarged) frame, plus lift, local contrast and sharpening. All radii scale with the width."""
-    a = cv2.imread(src, cv2.IMREAD_UNCHANGED)[..., :3][..., ::-1].astype(np.float32) / 65535.; r = ss(*SHARP_RAMP, i); mix = lambda n: P[n + '_fly'] + (P[n + '_hive'] - P[n + '_fly']) * r
+    a = imread(src, cv2.IMREAD_UNCHANGED)[..., :3][..., ::-1].astype(np.float32) / 65535.; r = ss(*SHARP_RAMP, i); mix = lambda n: P[n + '_fly'] + (P[n + '_hive'] - P[n + '_fly']) * r
     if mix('soft') > 0: a = cv2.GaussianBlur(a, (0, 0), mix('soft') * max(a.shape[:2]) / 960.)
     if up > 1: a = np.clip(cv2.resize(a, None, fx=up, fy=up, interpolation=cv2.INTER_LANCZOS4), 0, 1)
     h, w = a.shape[:2]; s = max(w, h) / 960.; e = lift(i, P)
@@ -74,7 +77,7 @@ def crisp(src, dst, i, P, up=1):
     n = cv2.GaussianBlur(np.random.default_rng(1000 + i).normal(0, 1, (h, w)).astype(np.float32), (0, 0), .7 * s) * up      # a wider blur flattens the noise by about the same factor: * up keeps the look
     gk = P['grain'] * (1. if EV is None or i < OLD_N else 1 - .35 * float(np.clip((EV[min(i, len(EV) - 1)] - EV[OLD_N - 1]) / 5., 0, 1)))
     o = o + n[..., None] * (.018 * (1 - o) * np.sqrt(np.clip(o, 0, 1)) + .004) * gk
-    cv2.imwrite(dst, (np.clip(o, 0, 1) * 255 + .5).astype(np.uint8)[..., ::-1])
+    imwrite(dst, (np.clip(o, 0, 1) * 255 + .5).astype(np.uint8)[..., ::-1])
 
 def one(job):
     p, q, i, P, up = job; tmp = q[:-4] + '.part.png'                                  # written aside, then renamed: a stopped run leaves no half-written p####.png

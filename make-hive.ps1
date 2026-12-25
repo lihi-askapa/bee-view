@@ -11,7 +11,7 @@ Finish: post.py --crisp --up 2 makes the 1920x1080 picture from the 960x540 rend
 Env BEE_THREADS limits the render threads (render.py reads it). The track comes from src\film_hive.py <build> (WP-A): built when missing, or always with -Stage track.
 #>
 param(
-    [string]$Stage = 'all',
+    [ValidateSet('all', 'track', 'render', 'post', 'audio', 'mux', 'qc')][string]$Stage = 'all',
     [ValidateRange(0, 749)][int]$First = 479,    # 479 is redone: its motion blur (shutter .25, centred) reaches toward frame 480, which the long scene did not have (same as r0179 in make-long)
     [ValidateRange(0, 749)][int]$Last = 749,
     [int]$Spp = 0,                                # 0 = 64 (16 with -Quick)
@@ -33,6 +33,8 @@ $TrackHive = Join-Path $B 'track_hive.npz'
 $env:BEE_FAST = '1'; $env:BEE_TRACK = $TrackHive; $env:BEE_SEG = 'hive'
 $env:BEE_BLK_MAX = '0.05'; $env:BEE_MEAN_MIN = '0.004'   # render.py's soundness check: the slot and the inside are dark on purpose (in the slot, before the eye adapts, the interior ahead is below one 8-bit step: up to ~1.6 % exactly-black pixels; linear mean ~0.01 inside)
 if (-not $Blender) { $Blender = (Get-ChildItem 'C:\Program Files\Blender Foundation\*\blender.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName }
+. (Join-Path $Root 'tools\preflight.ps1')
+foreach ($t in 'track_old.npz', 'track_long.npz', 'track_hive_v1.npz') { if (-not (Test-Path (Join-Path $B $t))) { throw "missing build\${t}: run setup.ps1 first (README section 2)" } }
 function Invoke-Step { param([string]$Exe, [string[]]$Arguments)
     Write-Host ">> $Exe $($Arguments -join ' ')"
     & $Exe @Arguments
@@ -55,14 +57,23 @@ function Get-Missing { param([string]$Dir, [string]$Prefix) $m = @(); for ($i = 
 Push-Location $Src
 try {
     $t0 = Get-Date
+    # stop now, not after hours of rendering, if the reused frames of the earlier films are not there
+    if ($Stage -eq 'all') {
+        $old = @(Get-Missing $FR 'r' | Where-Object { $_ -lt [Math]::Min($First, 479) })
+        if ($old.Count -gt 0) { $q = if ($Quick) { '-Quick ' }; throw "$($old.Count) reused frames of the earlier films are missing in $FR. Run  make.ps1 $q-Lite  and  make-long.ps1 $q first (README section 3), or use -Stage render to render only the new frames now." }
+    }
     # 1. the track: rows 0-479 equal track_long, 480-749 are new (film_hive.py); in 'all' only when missing, -Stage track always rebuilds it
-    if ($Stage -eq 'track' -or ($Stage -eq 'all' -and -not (Test-Path $TrackHive))) { Invoke-Step $Py @('film_hive.py', $B) } elseif (Test-Stage 'track') { Write-Host '>> track: exists (build\track_hive.npz); -Stage track rebuilds it' }
+    if ($Stage -eq 'track' -or ($Stage -eq 'all' -and -not (Test-Path $TrackHive))) {
+        $V2 = Join-Path $B 'track_hive_v2.npz'; Remove-Item -LiteralPath $V2 -ErrorAction SilentlyContinue
+        Invoke-Step $Py @('film_hive.py', $B)          # writes the first ending (v1) into track_hive.npz ...
+        Invoke-Step $Py @('film_hive.py', '--v2')      # ... and this builds the final ending, which replaces it
+        if (-not (Test-Path $V2)) { Remove-Item -LiteralPath $TrackHive; throw 'film_hive.py --v2 did not write build\track_hive_v2.npz (see its checks above); run setup.ps1 to restore the shipped track' }
+        Copy-Item $V2 $TrackHive -Force
+    } elseif (Test-Stage 'track') { Write-Host '>> track: exists (build\track_hive.npz); -Stage track rebuilds it' }
     if (-not (Test-Path $TrackHive)) { throw "missing $TrackHive (run -Stage track)" }
     # 2. picture: only the new frames; render.py skips every r####.png that exists, so finished frames are never redone
     if (Test-Stage 'render') {
         if ($First -lt 479) { Write-Host 'WARNING: -AllowOld, rendering below frame 479' }
-        $old = @(Get-Missing $FR 'r' | Where-Object { $_ -lt 479 })
-        if ($old.Count -gt 0 -and $Stage -eq 'all') { Write-Host "NOTE: $($old.Count) of the reused frames r0000-r0478 are not in $FR yet (post/mux will wait for them)" }
         Invoke-Step $Blender @('-b', '--factory-startup', '-P', 'render.py', '--', $FR, "$First", "$Last", "$Spp", "$ResPct")
     }
     # 3. finish every frame again (--force: the old frames carry the older films' fades)

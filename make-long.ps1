@@ -8,7 +8,7 @@ Stages: track, render, post, audio, mux, qc (or all). Rendering is resumable (re
 Sets BEE_FAST=1, BEE_TRACK=build\track_long.npz, BEE_SEG=new. Output: bee_view_long.mp4, build\audio_long.wav, QC report in build\qc_long (build\qc_long_quick with -Quick).
 #>
 param(
-    [string]$Stage = 'all',
+    [ValidateSet('all', 'track', 'render', 'post', 'audio', 'mux', 'qc')][string]$Stage = 'all',
     [ValidateRange(0, 479)][int]$First = 179,    # 179 is redone: its motion blur (shutter .25, centred) reaches toward frame 180, which the 6 s scene did not have (A/B 2026-12-23: 0-178 match, 179 does not)
     [ValidateRange(0, 479)][int]$Last = 479,
     [int]$Spp = 0,                                # 0 = 64 (16 with -Quick)
@@ -26,6 +26,8 @@ $Src = Join-Path $Root 'src'; $B = Join-Path $Root 'build'
 $TrackLong = Join-Path $B 'track_long.npz'
 $env:BEE_FAST = '1'; $env:BEE_TRACK = $TrackLong; $env:BEE_SEG = 'new'
 if (-not $Blender) { $Blender = (Get-ChildItem 'C:\Program Files\Blender Foundation\*\blender.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName }
+. (Join-Path $Root 'tools\preflight.ps1')
+if (-not (Test-Path (Join-Path $B 'track_old.npz'))) { throw 'missing build\track_old.npz: run setup.ps1 first (README section 2)' }
 function Invoke-Step { param([string]$Exe, [string[]]$Arguments)
     Write-Host ">> $Exe $($Arguments -join ' ')"
     & $Exe @Arguments
@@ -44,14 +46,17 @@ function Get-Missing { param([string]$Dir, [string]$Prefix) $m = @(); for ($i = 
 Push-Location $Src
 try {
     $t0 = Get-Date
+    # stop now, not after hours of rendering, if the reused frames of the 6 s film are not there
+    if ($Stage -eq 'all') {
+        $old = @(Get-Missing $FR 'r' | Where-Object { $_ -lt [Math]::Min($First, 179) })
+        if ($old.Count -gt 0) { throw "$($old.Count) reused frames of the 6 s film are missing in $FR. Run  make.ps1 $(if ($Quick) { '-Quick ' })-Lite  first (README section 3), or use -Stage render to render only the new frames now." }
+    }
     # 1. the long track: frozen old rows 0-179 + new rows (film_long.py); in 'all' only when missing, -Stage track always rebuilds it
     if ($Stage -eq 'track' -or ($Stage -eq 'all' -and -not (Test-Path $TrackLong))) { Invoke-Step $Py @('film_long.py', $B) } elseif (Test-Stage 'track') { Write-Host '>> track: exists (build\track_long.npz); -Stage track rebuilds it' }
     if (-not (Test-Path $TrackLong)) { throw "missing $TrackLong (run -Stage track)" }
     # 2. picture: only the new frames; render.py skips every r####.png that exists, so finished frames are never redone
     if (Test-Stage 'render') {
         if ($First -lt 179) { Write-Host 'WARNING: -AllowOld, rendering below frame 179' }
-        $old = @(Get-Missing $FR 'r' | Where-Object { $_ -lt 180 })
-        if ($old.Count -gt 0 -and $Stage -eq 'all') { Write-Host "NOTE: $($old.Count) of the reused frames r0000-r0179 are not in $FR yet (post/mux will wait for them)" }
         Invoke-Step $Blender @('-b', '--factory-startup', '-P', 'render.py', '--', $FR, "$First", "$Last", "$Spp", "$ResPct")
     }
     # 3. finish every frame again (--force: the old p0168-p0179 carry the 6 s film's fade-out)

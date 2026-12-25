@@ -27,11 +27,11 @@ foreach ($src in $map.Keys) {
 Write-Host ''
 $bl = Get-ChildItem 'C:\Program Files\Blender Foundation\*\blender.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
 if ($bl) { Write-Host "Blender: $($bl.FullName)" } else { Write-Host 'Blender: NOT FOUND in C:\Program Files\Blender Foundation (install it, or pass -Blender <path to blender.exe> to the make scripts)' }
-if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { Write-Host 'ffmpeg:  found' } else { Write-Host 'ffmpeg:  NOT FOUND on PATH (needed for the mux stage; open a new terminal after installing)' }
+if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { Write-Host 'ffmpeg:  found' } else { Write-Host 'ffmpeg:  NOT FOUND on PATH (needed for the audio, mux and qc stages; open a new terminal after installing)' }
 $py = Join-Path $Root '.venv\Scripts\python.exe'; if (-not (Test-Path $py)) { $c = Get-Command python -ErrorAction SilentlyContinue; $py = if ($c) { $c.Source } else { $null } }
 if ($py) {
     Write-Host "Python:  $py"
     & $py -c "import numpy, scipy, cv2, PIL; print('packages: numpy', numpy.__version__, '| scipy', scipy.__version__, '| opencv', cv2.__version__, '| pillow', PIL.__version__)"
-    if ($LASTEXITCODE -ne 0) { Write-Host 'Python packages missing: run  .venv\Scripts\python.exe -m pip install -r requirements.txt' }
-} else { Write-Host 'Python:  NOT FOUND' }
-Write-Host "`nSetup done. Next: see README.md, 'Quick start'."
+    if ($LASTEXITCODE -ne 0) { Write-Host 'Python packages NOT FOUND: run  python -m venv .venv  and then  .\.venv\Scripts\python.exe -m pip install -r requirements.txt' }
+} else { Write-Host 'Python:  NOT FOUND (install it, then open a new terminal: README section 1)' }
+Write-Host "`nSetup done. Fix anything marked NOT FOUND above, then see README.md, 'Quick start'."

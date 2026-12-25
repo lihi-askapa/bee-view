@@ -57,7 +57,7 @@ def main():
     fze = re.findall(r'freeze_start: ([\d.]+)\s*\n.*?freeze_duration: ([\d.]+)', e, re.S)
     rep('PASS' if not fz else 'WARN', 'freezedetect: %d frozen segment(s)%s' % (len(fz), ' at ' + ', '.join(fz) + ' s' if fz else ''))
     # ---- 2. per-PNG numpy checks
-    ps = sorted(glob.glob(os.path.join(fdir, 'p[0-9][0-9][0-9][0-9].png')))
+    ps = sorted(p for p in glob.glob(os.path.join(fdir, 'p[0-9][0-9][0-9][0-9].png')) if int(os.path.basename(p)[1:5]) < NFR)   # parts 1 and 2 share a folder: leave out the longer film's frames
     if not ps: rep('FAIL', 'no post PNGs in ' + fdir)
     else:
         if len(ps) != NFR: rep('WARN', '%d post PNGs (want %d)' % (len(ps), NFR))
@@ -124,7 +124,7 @@ class Frames:
     """The post PNGs as a sequence that reads each picture from disk when it is asked for."""
     def __init__(s, ps): s.ps = ps
     def __len__(s): return len(s.ps)
-    def __getitem__(s, k): return cv2.imread(s.ps[k], cv2.IMREAD_COLOR)                               # an index past the end raises IndexError, which ends a for loop
+    def __getitem__(s, k): return cv2.imdecode(np.fromfile(s.ps[k], np.uint8), cv2.IMREAD_COLOR)      # not imread: non-ASCII paths. An index past the end raises IndexError, which ends a for loop
 
 def contact(ims, idx):
     sel = [(i, ims[k]) for k, i in enumerate(idx) if i % 6 == 0]; h0, w0 = ims[0].shape[:2]; tw = 192; th = int(round(tw * h0 / w0)); cols = 6; rows = (len(sel) + cols - 1) // cols
@@ -132,7 +132,7 @@ def contact(ims, idx):
     for n, (i, m) in enumerate(sel):
         r, c = divmod(n, cols); t = cv2.resize(m, (tw, th), interpolation=cv2.INTER_AREA).copy(); lab = 'f%d  %.2fs' % (i, i / FPS)
         cv2.putText(t, lab, (4, 14), cv2.FONT_HERSHEY_SIMPLEX, .4, (0, 0, 0), 3, cv2.LINE_AA); cv2.putText(t, lab, (4, 14), cv2.FONT_HERSHEY_SIMPLEX, .4, (255, 255, 255), 1, cv2.LINE_AA); sheet[r * th:(r + 1) * th, c * tw:(c + 1) * tw] = t
-    cv2.imwrite(os.path.join(OUT, 'contact.png'), sheet); rep('PASS', 'contact sheet: %d frames -> %s\\contact.png' % (len(sel), OUTLBL))
+    cv2.imencode('.png', sheet)[1].tofile(os.path.join(OUT, 'contact.png')); rep('PASS', 'contact sheet: %d frames -> %s\\contact.png' % (len(sel), OUTLBL))
 
 def spectro(mp4):
     from scipy.signal import spectrogram
@@ -142,7 +142,7 @@ def spectro(mp4):
     k = f <= 12000; img = (dB[k][::-1] * 255).astype(np.uint8); wpx = int(round(160 * NFR / FPS)); img = cv2.resize(img, (wpx, 360), interpolation=cv2.INTER_AREA); img = cv2.applyColorMap(img, cv2.COLORMAP_MAGMA)   # 160 px per second: 960 for the 6 s film
     for s in range(0, int(NFR / FPS + 1e-6) + 1, 1 if NFR <= OLD_NF else 2): cv2.putText(img, '%ds' % s, (min(s * 160 + 3, wpx - 30), 354), cv2.FONT_HERSHEY_SIMPLEX, .4, (255, 255, 255), 1, cv2.LINE_AA)
     for hz in (1000, 4000, 8000): y = int(360 * (1 - hz / 12000)); cv2.putText(img, '%dk' % (hz // 1000), (3, y), cv2.FONT_HERSHEY_SIMPLEX, .4, (255, 255, 255), 1, cv2.LINE_AA)
-    cv2.imwrite(os.path.join(OUT, 'spectrogram.png'), img); rep('PASS', 'spectrogram -> %s\\spectrogram.png' % OUTLBL)
+    cv2.imencode('.png', img)[1].tofile(os.path.join(OUT, 'spectrogram.png')); rep('PASS', 'spectrogram -> %s\\spectrogram.png' % OUTLBL)
 
 def finish():
     c = lambda k: sum(l.startswith(k) for l in lines); s = 'SUMMARY: %d PASS, %d WARN, %d FAIL' % (c('PASS'), c('WARN'), c('FAIL')); print(s)
